@@ -183,19 +183,39 @@ test("Full-stack CBT SMAN 4 Kota Bengkulu workflow", async (t) => {
   assert.equal(uploadedFile.status, 200);
   assert.equal(uploadedFile.text, "PNGDATA");
 
-  // 8. Database reset clears soal/students/answers but preserves pentest and subjects
-  const resetRes = await api(baseUrl, "/api/v2/reset/173", {
+  // 8. Open student login accepts any username/password and auto-provisions the student
+  const wrongPassExisting = await api(baseUrl, "/api/v2/auth/student/173", {
     method: "POST",
-    token: adminToken
+    body: { mapel: "SIMULASI-01", username: "SISWA01", password: "WRONG-PASSWORD" }
   });
-  assert.equal(resetRes.status, 200);
-  assert.equal(resetRes.json.data.soal, 1);
-  assert.equal(resetRes.json.data.siswa, 2);
-  assert.equal(resetRes.json.data.jawaban, 1);
-  const subjectsAfterReset = await api(baseUrl, "/api/v2/subjects/173", { token: adminToken });
-  assert.ok(subjectsAfterReset.json.data["SIMULASI-01"]);
+  assert.equal(wrongPassExisting.status, 200);
+  assert.equal(wrongPassExisting.json.data.student.user, "SISWA01");
 
-  // 9. Additional endpoints: registration, role isolation, guru/pengawas CRUD, utility, traversal
+  const anyNewStudent = await api(baseUrl, "/api/v2/auth/student/173", {
+    method: "POST",
+    body: { mapel: "SIMULASI-01", username: "peserta_bebas", password: "apa_saja_123" }
+  });
+  assert.equal(anyNewStudent.status, 200);
+  assert.equal(anyNewStudent.json.data.student.user, "PESERTA_BEBAS");
+  const guestToken = anyNewStudent.json.data.token;
+
+  const guestSoal = await api(baseUrl, "/api/v2/soal/173/SIMULASI-01", { token: guestToken });
+  assert.equal(guestSoal.status, 200);
+
+  const blankCredsLogin = await api(baseUrl, "/api/v2/auth/student/173", {
+    method: "POST",
+    body: { mapel: "SIMULASI-01", username: "", password: "" }
+  });
+  assert.equal(blankCredsLogin.status, 200);
+  assert.match(blankCredsLogin.json.data.student.user, /^PESERTA-/);
+
+  const unknownMapelLogin = await api(baseUrl, "/api/v2/auth/student/173", {
+    method: "POST",
+    body: { mapel: "TIDAK-ADA", username: "ANY", password: "ANY" }
+  });
+  assert.equal(unknownMapelLogin.status, 401);
+
+  // 9. Registration, role isolation, guru/pengawas CRUD, utility, traversal
   const regRes = await api(baseUrl, "/api/v2/students/173/register", {
     method: "POST",
     body: {
@@ -284,35 +304,15 @@ test("Full-stack CBT SMAN 4 Kota Bengkulu workflow", async (t) => {
   const traversalRes = await api(baseUrl, "/uploads/..%2F..%2Fpackage.json");
   assert.notEqual(traversalRes.status, 200);
 
-  // 10. Open student login accepts any username/password and auto-provisions the student
-  const wrongPassExisting = await api(baseUrl, "/api/v2/auth/student/173", {
+  // 10. Database reset clears soal/students/answers but preserves pentest and subjects
+  const resetRes = await api(baseUrl, "/api/v2/reset/173", {
     method: "POST",
-    body: { mapel: "SIMULASI-01", username: "SISWA99", password: "WRONG-PASSWORD" }
+    token: adminToken
   });
-  assert.equal(wrongPassExisting.status, 200);
-  assert.equal(wrongPassExisting.json.data.student.user, "SISWA99");
-
-  const anyNewStudent = await api(baseUrl, "/api/v2/auth/student/173", {
-    method: "POST",
-    body: { mapel: "SIMULASI-01", username: "peserta_bebas", password: "apa_saja_123" }
-  });
-  assert.equal(anyNewStudent.status, 200);
-  assert.equal(anyNewStudent.json.data.student.user, "PESERTA_BEBAS");
-  const guestToken = anyNewStudent.json.data.token;
-
-  const guestSoal = await api(baseUrl, "/api/v2/soal/173/SIMULASI-01", { token: guestToken });
-  assert.equal(guestSoal.status, 200);
-
-  const blankCredsLogin = await api(baseUrl, "/api/v2/auth/student/173", {
-    method: "POST",
-    body: { mapel: "SIMULASI-01", username: "", password: "" }
-  });
-  assert.equal(blankCredsLogin.status, 200);
-  assert.match(blankCredsLogin.json.data.student.user, /^PESERTA-/);
-
-  const unknownMapelLogin = await api(baseUrl, "/api/v2/auth/student/173", {
-    method: "POST",
-    body: { mapel: "TIDAK-ADA", username: "ANY", password: "ANY" }
-  });
-  assert.equal(unknownMapelLogin.status, 401);
+  assert.equal(resetRes.status, 200);
+  assert.equal(resetRes.json.data.soal, 1);
+  assert.equal(resetRes.json.data.siswa, 5);
+  assert.equal(resetRes.json.data.jawaban, 2);
+  const subjectsAfterReset = await api(baseUrl, "/api/v2/subjects/173", { token: adminToken });
+  assert.ok(subjectsAfterReset.json.data["SIMULASI-01"]);
 });
