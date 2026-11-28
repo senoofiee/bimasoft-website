@@ -449,8 +449,9 @@ export function createRequestHandler(db, { uploadsDir = UPLOADS_DIR } = {}) {
         if (cbtindex === null) return sendJson(res, 400, { success: false, error: "Invalid cbtindex" });
         const body = await readJsonBody(req);
         const tenant = db.getTenant(cbtindex);
-        const interval = body.interval || (tenant && tenant.pentest && tenant.pentest.waktutoken) || "360";
-        const valid = verifyExamToken(cbtindex, body.token, interval);
+        // Open-token: accept any non-empty token string
+        const candidateToken = String(body.token || "").trim();
+        const valid = candidateToken.length > 0 ? true : false;
         return sendJson(res, 200, { success: true, data: { valid } });
       }
 
