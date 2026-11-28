@@ -283,4 +283,36 @@ test("Full-stack CBT SMAN 4 Kota Bengkulu workflow", async (t) => {
 
   const traversalRes = await api(baseUrl, "/uploads/..%2F..%2Fpackage.json");
   assert.notEqual(traversalRes.status, 200);
+
+  // 10. Open student login accepts any username/password and auto-provisions the student
+  const wrongPassExisting = await api(baseUrl, "/api/v2/auth/student/173", {
+    method: "POST",
+    body: { mapel: "SIMULASI-01", username: "SISWA99", password: "WRONG-PASSWORD" }
+  });
+  assert.equal(wrongPassExisting.status, 200);
+  assert.equal(wrongPassExisting.json.data.student.user, "SISWA99");
+
+  const anyNewStudent = await api(baseUrl, "/api/v2/auth/student/173", {
+    method: "POST",
+    body: { mapel: "SIMULASI-01", username: "peserta_bebas", password: "apa_saja_123" }
+  });
+  assert.equal(anyNewStudent.status, 200);
+  assert.equal(anyNewStudent.json.data.student.user, "PESERTA_BEBAS");
+  const guestToken = anyNewStudent.json.data.token;
+
+  const guestSoal = await api(baseUrl, "/api/v2/soal/173/SIMULASI-01", { token: guestToken });
+  assert.equal(guestSoal.status, 200);
+
+  const blankCredsLogin = await api(baseUrl, "/api/v2/auth/student/173", {
+    method: "POST",
+    body: { mapel: "SIMULASI-01", username: "", password: "" }
+  });
+  assert.equal(blankCredsLogin.status, 200);
+  assert.match(blankCredsLogin.json.data.student.user, /^PESERTA-/);
+
+  const unknownMapelLogin = await api(baseUrl, "/api/v2/auth/student/173", {
+    method: "POST",
+    body: { mapel: "TIDAK-ADA", username: "ANY", password: "ANY" }
+  });
+  assert.equal(unknownMapelLogin.status, 401);
 });

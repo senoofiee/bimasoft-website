@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -289,16 +290,33 @@ export function createRequestHandler(db, { uploadsDir = UPLOADS_DIR } = {}) {
         if (cbtindex === null) return sendJson(res, 400, { success: false, error: "Invalid cbtindex" });
         const body = await readJsonBody(req);
         const mapel = String(body.mapel || "").trim();
-        const username = String(body.username || "").trim().toUpperCase();
-        const password = String(body.password || "").trim().toUpperCase();
-        const student = db.getStudent(cbtindex, mapel, username);
-        if (!student || String(student.pass || "").trim().toUpperCase() !== password) {
-          return sendJson(res, 401, { success: false, error: "Username atau password salah" });
-        }
         const subject = db.getSubject(cbtindex, mapel);
-        const sisawaktu = student.sisawaktu > 0
-          ? student.sisawaktu
-          : (Number.parseInt(String((subject && subject.alokasi) || "60"), 10) || 60);
+        if (!mapel || !subject) {
+          return sendJson(res, 401, { success: false, error: "Mata pelajaran tidak ditemukan" });
+        }
+        const rawUsername = String(body.username || "").trim().toUpperCase();
+        const resolvedUsername = rawUsername || `PESERTA-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+        const password = String(body.password || "").trim().toUpperCase();
+        const defaultAlokasi = Number.parseInt(String(subject.alokasi || "60"), 10) || 60;
+
+        let student = db.getStudent(cbtindex, mapel, resolvedUsername);
+        if (!student) {
+          // Auto-provision guest/unregistered student so any credentials can enter the exam
+          const created = db.upsertStudents(cbtindex, mapel, [
+            {
+              user: resolvedUsername,
+              pass: password,
+              nama: resolvedUsername,
+              nis: resolvedUsername,
+              server: "SERVER-A",
+              sesi: "1",
+              sisawaktu: defaultAlokasi
+            }
+          ]);
+          student = created[0];
+        }
+
+        const sisawaktu = student.sisawaktu > 0 ? student.sisawaktu : defaultAlokasi;
         const token = signJwt({
           user: student.user,
           username: student.user,
