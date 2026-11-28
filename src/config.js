@@ -19,9 +19,12 @@ export const PUBLIC_DIR = path.resolve(ROOT_DIR, "public");
 export const JWT_SECRET = process.env.JWT_SECRET || "cbt-smanpa-local-jwt-secret-change-in-prod";
 export const TOKEN_BASE_SECRET = process.env.TOKEN_BASE_SECRET || "SMANPA173BIMASOFT";
 
-// Exact baseline settings observed from cbt-smanpa.sch.id (cbtindex 173)
+export const EXAM_CLIENT_WARNING =
+  "<p style='color:red; font-weight:bold'>Silakan Menggunakan Aplikasi Exam Client Yang Disediakan oleh Sekolah</p>";
+
+// Baseline settings for cbt-smanpa.sch.id (cbtindex 173)
 export const DEFAULT_PENTEST_173 = {
-  allmapel: 0,
+  allmapel: 1,
   allmapel_pengawas: 0,
   ataspassinggrade: "",
   autologin: 0,
@@ -43,8 +46,8 @@ export const DEFAULT_PENTEST_173 = {
   kartu_baris_3: "",
   logingoogle: false,
   logo: "/images/school-logo.png",
-  minimalsisawaktu: 15,
-  modetimer: "Classic",
+  minimalsisawaktu: 0,
+  modetimer: "Dynamic",
   namasekolah: "SMA NEGERI 4 KOTA BENGKULU",
   nextrefresh: "",
   nilaipassinggrade: 0,
@@ -57,13 +60,13 @@ export const DEFAULT_PENTEST_173 = {
   token: "",
   wajibreset: 0,
   waktutoken: "360",
-  welcome: "<p style='color:red; font-weight:bold'>Silakan Menggunakan Aplikasi Exam Client Yang Disediakan oleh Sekolah</p>",
+  welcome: "",
   pesangagallogin: "",
   pesanbanned: "Username anda telah di blokir.",
   tema: "theme4",
   headerBackground: "",
   appsignature: "",
-  useragent: "",
+  useragent: "dkg-cbt-sekolahkita.co.id",
   wajibexam: "Examkey",
   importsoal_pengawas: "1",
   forceselesai_pengawas: "1",

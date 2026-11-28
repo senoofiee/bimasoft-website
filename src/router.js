@@ -5,6 +5,7 @@ import {
   APP_VERSION,
   DEFAULT_CBTINDEX,
   DEFAULT_PENTEST_173,
+  EXAM_CLIENT_WARNING,
   PUBLIC_DIR,
   UPLOADS_DIR,
   sanitizePublicPentest
@@ -144,6 +145,41 @@ function serveSafeFile(res, baseDir, relPath) {
   const mime = MIME_TYPES[ext] || "application/octet-stream";
   res.writeHead(200, { "Content-Type": mime });
   fs.createReadStream(fullPath).pipe(res);
+  return true;
+}
+
+/** Validates Exam Client credentials (useragent, examkey, appsignature) against tenant pentest rules. */
+function isAuthorizedExamClient(pentest, req, body) {
+  const clientUa = body.useragent !== undefined
+    ? String(body.useragent || "").trim()
+    : String(req.headers["user-agent"] || "").trim();
+  const clientKey = String(body.examkey ?? "").trim();
+  const clientSig = String(body.appsignature ?? "").trim();
+
+  const uaPatterns = String(pentest.useragent || "")
+    .split(":")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (uaPatterns.length > 0 && !uaPatterns.some((pattern) => clientUa.includes(pattern))) {
+    return false;
+  }
+
+  const configuredKey = String(pentest.examkey || "").trim();
+  if (configuredKey && clientKey !== configuredKey) {
+    return false;
+  }
+
+  const configuredSig = String(pentest.appsignature || "").trim();
+  if (configuredSig) {
+    const sigPatterns = configuredSig
+      .split(/[\n,]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (!sigPatterns.some((sig) => sig.toLowerCase() === clientSig.toLowerCase())) {
+      return false;
+    }
+  }
+
   return true;
 }
 
@@ -362,12 +398,16 @@ export function createRequestHandler(db, { uploadsDir = UPLOADS_DIR } = {}) {
           });
         }
 
-        await readJsonBody(req);
+        const body = await readJsonBody(req);
+        const publicPentest = sanitizePublicPentest(pentest);
+        if (!isAuthorizedExamClient(pentest, req, body)) {
+          publicPentest.welcome = EXAM_CLIENT_WARNING;
+        }
         return sendJson(res, 200, {
           success: true,
           data: {
             mapel,
-            pentest: sanitizePublicPentest(pentest),
+            pentest: publicPentest,
             dateTime: new Date().toISOString()
           }
         });

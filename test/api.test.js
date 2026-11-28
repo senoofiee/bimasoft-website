@@ -48,15 +48,32 @@ test("Full-stack CBT SMAN 4 Kota Bengkulu workflow", async (t) => {
   assert.equal(checkImg.status, 200);
 
   // 2. Public datatest returns SMA NEGERI 4 KOTA BENGKULU profile without secrets
-  const pubData = await api(baseUrl, "/api/v2/tenant/173/datatest", {
+  //    and mirrors Bimasoft's Exam Client validation via welcome warning
+  const pubBlocked = await api(baseUrl, "/api/v2/tenant/173/datatest", {
     method: "POST",
     body: { examkey: "", useragent: "TestRunner", appsignature: "" }
   });
-  assert.equal(pubData.status, 200);
-  assert.equal(pubData.json.success, true);
-  assert.equal(pubData.json.data.pentest.namasekolah, "SMA NEGERI 4 KOTA BENGKULU");
-  assert.equal(pubData.json.data.pentest.tema, "theme4");
-  assert.equal(pubData.json.data.pentest.passwordadmin, undefined);
+  assert.equal(pubBlocked.status, 200);
+  assert.equal(pubBlocked.json.success, true);
+  assert.equal(pubBlocked.json.data.pentest.namasekolah, "SMA NEGERI 4 KOTA BENGKULU");
+  assert.equal(pubBlocked.json.data.pentest.tema, "theme4");
+  assert.equal(pubBlocked.json.data.pentest.modetimer, "Dynamic");
+  assert.equal(pubBlocked.json.data.pentest.allmapel, 1);
+  assert.equal(pubBlocked.json.data.pentest.minimalsisawaktu, 0);
+  assert.equal(pubBlocked.json.data.pentest.passwordadmin, undefined);
+  assert.equal(pubBlocked.json.data.pentest.useragent, undefined);
+  assert.match(pubBlocked.json.data.pentest.welcome, /Silakan Menggunakan Aplikasi Exam Client Yang Disediakan oleh Sekolah/);
+
+  const pubValidUa = await api(baseUrl, "/api/v2/tenant/173/datatest", {
+    method: "POST",
+    body: {
+      examkey: "",
+      useragent: "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36 dkg-cbt-sekolahkita.co.id",
+      appsignature: ""
+    }
+  });
+  assert.equal(pubValidUa.status, 200);
+  assert.equal(pubValidUa.json.data.pentest.welcome, "");
 
   // 3. Staff authentication and token issuance
   const badLogin = await api(baseUrl, "/api/v2/auth/admin/173", {
@@ -110,6 +127,7 @@ test("Full-stack CBT SMAN 4 Kota Bengkulu workflow", async (t) => {
     body: { mapel: "SIMULASI-01", username: "SISWA01", password: "PASS123" }
   });
   assert.equal(stuLogin.status, 200);
+  assert.equal(stuLogin.json.data.student.sisawaktu, 60);
   const stuToken = stuLogin.json.data.token;
 
   const soalRes = await api(baseUrl, "/api/v2/soal/173/SIMULASI-01", { token: stuToken });
@@ -304,7 +322,37 @@ test("Full-stack CBT SMAN 4 Kota Bengkulu workflow", async (t) => {
   const traversalRes = await api(baseUrl, "/uploads/..%2F..%2Fpackage.json");
   assert.notEqual(traversalRes.status, 200);
 
-  // 10. Database reset clears soal/students/answers but preserves pentest and subjects
+  // 10. Custom security rules (multi-UA, examkey, appsignature) dynamically gate welcome
+  const secPentest = await api(baseUrl, "/api/v2/pentest/173", {
+    method: "PUT",
+    token: adminToken,
+    body: {
+      data: {
+        useragent: "ua-satu:ua-dua",
+        examkey: "KEY123",
+        appsignature: "13d1b9ab06054aff7be29d449869f9a59c1ed9eecf7565a3c508ff72e87146cd"
+      }
+    }
+  });
+  assert.equal(secPentest.status, 200);
+
+  const partialMatch = await api(baseUrl, "/api/v2/tenant/173/datatest", {
+    method: "POST",
+    body: { useragent: "Custom ua-dua", examkey: "WRONG", appsignature: "" }
+  });
+  assert.match(partialMatch.json.data.pentest.welcome, /Silakan Menggunakan Aplikasi Exam Client/);
+
+  const fullMatch = await api(baseUrl, "/api/v2/tenant/173/datatest", {
+    method: "POST",
+    body: {
+      useragent: "Custom ua-dua",
+      examkey: "KEY123",
+      appsignature: "13D1B9AB06054AFF7BE29D449869F9A59C1ED9EECF7565A3C508FF72E87146CD"
+    }
+  });
+  assert.equal(fullMatch.json.data.pentest.welcome, "");
+
+  // 11. Database reset clears soal/students/answers but preserves pentest and subjects
   const resetRes = await api(baseUrl, "/api/v2/reset/173", {
     method: "POST",
     token: adminToken

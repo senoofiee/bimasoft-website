@@ -155,7 +155,8 @@ export function seedDatabase(db) {
         nik: "XII IPA 1",
         nik2: "R1",
         server: "SERVER-A",
-        sesi: "1"
+        sesi: "1",
+        sisawaktu: 60
       },
       {
         nis: "2026002",
@@ -165,7 +166,8 @@ export function seedDatabase(db) {
         nik: "XII IPA 2",
         nik2: "R1",
         server: "SERVER-A",
-        sesi: "1"
+        sesi: "1",
+        sisawaktu: 60
       }
     ]);
   }
