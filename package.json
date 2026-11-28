@@ -1,0 +1,22 @@
+{
+  "name": "bimasoft-website",
+  "version": "1.0.0",
+  "description": "Self-hosted full-stack reconstruction of cbt-smanpa.sch.id (Bimasoft CBT v2)",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "keywords": [
+    "cbt",
+    "bimasoft",
+    "sman4",
+    "exam",
+    "sqlite"
+  ],
+  "license": "MIT"
+}
