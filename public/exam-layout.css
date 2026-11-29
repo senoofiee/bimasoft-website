@@ -1,0 +1,51 @@
+/* Keep each answer marker in its own column so long option text cannot overlap it. */
+.options {
+  display: grid;
+  grid-template-columns: 35px minmax(0, 1fr);
+  align-items: start;
+  column-gap: 4px;
+}
+
+.options > span.option {
+  position: relative;
+  top: 0;
+  left: 0;
+  grid-column: 1;
+  grid-row: 1;
+  margin-right: 0;
+}
+
+.options > div {
+  grid-column: 2;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.options p {
+  position: static;
+  left: auto;
+  max-width: 100%;
+}
+
+.options > div > :first-child {
+  margin-top: 0;
+}
+
+.options > div > :last-child {
+  margin-bottom: 0;
+}
+
+.options img,
+.options video {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Let the fullscreen modal provide the dim layer if Bootstrap's backdrop sits below the app root. */
+.modal.show {
+  background-color: rgba(0, 0, 0, 0.5);
+}
+
+.modal-backdrop.show {
+  opacity: 0;
+}

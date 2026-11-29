@@ -712,7 +712,7 @@ class CustomDataTable extends HTMLElement {
     if (!this._xlsxModulePromise) {
       this._xlsxModulePromise =
         // @ts-ignore
-        import("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm");
+        import("/vendor/xlsx/xlsx.mjs");
     }
 
     return this._xlsxModulePromise;

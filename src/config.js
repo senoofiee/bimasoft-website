@@ -6,7 +6,7 @@ const ROOT_DIR = path.resolve(__dirname, "..");
 
 export const DEFAULT_CBTINDEX = 173;
 export const DEFAULT_DOMAIN = "cbt-smanpa.sch.id";
-export const APP_VERSION = "14.10.5. Last Update: 2026-11-26";
+export const APP_VERSION = "15.0.0. Last Update: 2026-11-29";
 
 export const PORT = Number.parseInt(process.env.PORT || "3000", 10);
 export const HOST = process.env.HOST || "0.0.0.0";

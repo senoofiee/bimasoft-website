@@ -1,14 +1,17 @@
 import http from "node:http";
 import { DEFAULT_CBTINDEX, HOST, PORT } from "./config.js";
 import { createDatabase } from "./db.js";
+import { createExamControlHub } from "./exam-control.js";
 import { seedDatabase } from "./seed.js";
 import { createRequestHandler } from "./router.js";
 
 export function startServer({ port = PORT, host = HOST, dbPath, uploadsDir } = {}) {
   const db = createDatabase(dbPath);
   seedDatabase(db);
-  const handler = createRequestHandler(db, { uploadsDir });
+  const examControl = createExamControlHub();
+  const handler = createRequestHandler(db, { uploadsDir, examControl });
   const server = http.createServer(handler);
+  examControl.attach(server);
 
   return new Promise((resolve, reject) => {
     server.once("error", reject);
@@ -18,9 +21,11 @@ export function startServer({ port = PORT, host = HOST, dbPath, uploadsDir } = {
       resolve({
         server,
         db,
+        examControl,
         port: typeof addr === "object" && addr ? addr.port : port,
         close: () =>
           new Promise((res) => {
+            examControl.closeAll();
             server.close(() => {
               db.close();
               res();

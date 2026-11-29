@@ -305,6 +305,250 @@ test("Full-stack CBT SMAN 4 Kota Bengkulu workflow", async (t) => {
   assert.equal(forbiddenSubj.status, 403);
   await api(baseUrl, "/api/v2/guru/173/guru02", { method: "DELETE", token: adminToken });
 
+  // 9b. 15.x account login, active subjects, scheduling, access control & monitoring
+  const modernLogin = await api(baseUrl, "/api/v2/login/student/173", {
+    method: "POST",
+    body: { username: "SISWA01", password: "PASS123" }
+  });
+  assert.equal(modernLogin.status, 200);
+  const modernToken = modernLogin.json.data.token;
+  assert.equal(modernLogin.json.data.student.username, "SISWA01");
+  assert.equal(modernLogin.json.data.student.kelas, "XII IPA 1");
+
+  const modernBadLogin = await api(baseUrl, "/api/v2/login/student/173", {
+    method: "POST",
+    body: { username: "SISWA01", password: "SALAH" }
+  });
+  assert.equal(modernBadLogin.status, 401);
+
+  const activeSubjects = await api(baseUrl, "/api/v2/student/subjects/173/active", { token: modernToken });
+  assert.equal(activeSubjects.status, 200);
+  assert.equal(typeof activeSubjects.json.data.dateTime, "string");
+  const activeSubject = activeSubjects.json.data.subjects.find((s) => s.kode === "SIMULASI-01");
+  assert.ok(activeSubject);
+  assert.match(activeSubject.class, /XII IPA 1/);
+
+  const modernList = await api(baseUrl, "/api/v2/modern-students/173", { token: adminToken });
+  assert.equal(modernList.status, 200);
+  assert.equal(modernList.json.data.length, 2);
+  assert.equal(modernList.json.data[0].password, undefined);
+  assert.deepEqual(
+    modernList.json.data.map((s) => s.username).sort(),
+    ["SISWA01", "SISWA02"]
+  );
+
+  // A legacy 14.x student can still sign in to the 15.x flow, but only with
+  // the password stored on the legacy row (not any password supplied at login).
+  const legacyOnly = await api(baseUrl, "/api/v2/students/173", {
+    method: "POST",
+    token: adminToken,
+    body: {
+      mapel: "SIMULASI-01",
+      students: [{ user: "LEGACY15", pass: "LEGACY123", nama: "Legacy Only", nik: "XII IPA 1" }]
+    }
+  });
+  assert.equal(legacyOnly.status, 200);
+  const legacyBadLogin = await api(baseUrl, "/api/v2/login/student/173", {
+    method: "POST",
+    body: { username: "LEGACY15", password: "SALAH" }
+  });
+  assert.equal(legacyBadLogin.status, 401);
+  const legacyGoodLogin = await api(baseUrl, "/api/v2/login/student/173", {
+    method: "POST",
+    body: { username: "LEGACY15", password: "LEGACY123" }
+  });
+  assert.equal(legacyGoodLogin.status, 200);
+  await api(baseUrl, "/api/v2/modern-students/173/LEGACY15", { method: "DELETE", token: adminToken });
+  await api(baseUrl, "/api/v2/students/173/SIMULASI-01/LEGACY15", { method: "DELETE", token: adminToken });
+
+  const addedStudent = await api(baseUrl, "/api/v2/modern-students/173/SISWA03", {
+    method: "POST",
+    token: adminToken,
+    body: {
+      username: "SISWA03",
+      password: "PASS123",
+      nama: "Peserta Tiga",
+      tingkat: "XII",
+      kelas: "XII IPA 1",
+      server: "SERVER-A"
+    }
+  });
+  assert.equal(addedStudent.status, 200);
+  assert.equal(addedStudent.json.data.username, "SISWA03");
+  const duplicateStudent = await api(baseUrl, "/api/v2/modern-students/173/SISWA03", {
+    method: "POST",
+    token: adminToken,
+    body: { password: "PASS123", nama: "Duplikat", kelas: "XII IPA 1" }
+  });
+  assert.equal(duplicateStudent.status, 409);
+  const updatedStudent = await api(baseUrl, "/api/v2/modern-students/173/SISWA03", {
+    method: "PUT",
+    token: adminToken,
+    body: { nama: "Peserta Tiga Edit", kelas: "XII IPA 2" }
+  });
+  assert.equal(updatedStudent.status, 200);
+  assert.equal(updatedStudent.json.data.nama, "Peserta Tiga Edit");
+  assert.equal(updatedStudent.json.data.kelas, "XII IPA 2");
+
+  // Bulk import must not create new accounts without a password, and a
+  // rejected batch must not write the rows that were otherwise valid.
+  const bulkMissingPassword = await api(baseUrl, "/api/v2/modern-students/173", {
+    method: "POST",
+    token: adminToken,
+    body: {
+      students: [
+        { username: "SISWA04", password: "PASS123", nama: "Peserta Empat", kelas: "XII IPA 1" },
+        { username: "SISWA05", nama: "Peserta Lima", kelas: "XII IPA 1" }
+      ]
+    }
+  });
+  assert.equal(bulkMissingPassword.status, 400);
+  assert.match(bulkMissingPassword.json.error, /SISWA05/);
+  const afterRejectedBulk = await api(baseUrl, "/api/v2/modern-students/173", { token: adminToken });
+  assert.ok(!afterRejectedBulk.json.data.some((s) => s.username === "SISWA04"));
+  assert.ok(!afterRejectedBulk.json.data.some((s) => s.username === "SISWA05"));
+
+  // Imported accounts are one row per username, not per subject
+  const bulkStudents = await api(baseUrl, "/api/v2/modern-students/173", {
+    method: "POST",
+    token: adminToken,
+    body: {
+      students: [
+        { username: "SISWA03", nama: "Peserta Tiga Bulk", kelas: "XII IPA 2" },
+        { username: "SISWA04", password: "PASS123", nama: "Peserta Empat", kelas: "XII IPA 1" }
+      ]
+    }
+  });
+  assert.equal(bulkStudents.status, 200);
+  assert.equal(bulkStudents.json.data.length, 2);
+  assert.equal(bulkStudents.json.data[0].password, undefined);
+  const deletedBulk = await api(baseUrl, "/api/v2/modern-students/173", {
+    method: "DELETE",
+    token: adminToken,
+    body: { usernames: ["SISWA03", "SISWA04"] }
+  });
+  assert.equal(deletedBulk.status, 200);
+  assert.equal(deletedBulk.json.data.deleted, 2);
+  const afterDelete = await api(baseUrl, "/api/v2/modern-students/173", { token: adminToken });
+  assert.equal(afterDelete.json.data.length, 2);
+
+  // Scheduled subject metadata is what the 15.x active-subject filter reads
+  const examSubjects = await api(baseUrl, "/api/v2/exam-subjects/173", { token: adminToken });
+  assert.equal(examSubjects.status, 200);
+  const scheduled = examSubjects.json.data.find((s) => s.kode === "SIMULASI-01");
+  assert.ok(scheduled);
+  assert.equal(typeof scheduled.alokasi, "number");
+  assert.equal(typeof scheduled.acaksoal, "number");
+  const savedSchedule = await api(baseUrl, "/api/v2/exam-subjects/173/SIMULASI-01", {
+    method: "PUT",
+    token: adminToken,
+    body: {
+      nama: scheduled.nama,
+      subtest: scheduled.subtest,
+      tanggal: scheduled.tanggal,
+      waktu: scheduled.waktu,
+      class: "XII IPA 1, XII IPA 2",
+      alokasi: scheduled.alokasi,
+      jumlahsoal: scheduled.jumlahsoal,
+      dikerjakan: scheduled.dikerjakan,
+      acaksoal: 1,
+      acakoption: 1,
+      guru: scheduled.guru
+    }
+  });
+  assert.equal(savedSchedule.status, 200);
+  assert.equal(savedSchedule.json.data.acaksoal, 1);
+  assert.equal(savedSchedule.json.data.acakoption, 1);
+
+  // Per-student subject access blocks hide the subject from that account only
+  await api(baseUrl, "/api/v2/subject-access/173/SIMULASI-01/SISWA02", {
+    method: "PUT",
+    token: adminToken
+  });
+  const blocks = await api(baseUrl, "/api/v2/subject-access/173/SIMULASI-01", { token: adminToken });
+  assert.equal(blocks.status, 200);
+  assert.deepEqual(blocks.json.data, [{ username: "SISWA02" }]);
+  const blockedLogin = await api(baseUrl, "/api/v2/login/student/173", {
+    method: "POST",
+    body: { username: "SISWA02", password: "PASS123" }
+  });
+  const blockedActive = await api(baseUrl, "/api/v2/student/subjects/173/active", {
+    token: blockedLogin.json.data.token
+  });
+  assert.equal(blockedActive.json.data.subjects.length, 0);
+  await api(baseUrl, "/api/v2/subject-access/173/SIMULASI-01/SISWA02", {
+    method: "DELETE",
+    token: adminToken
+  });
+
+  // Answer rows expose the fields the 15.x monitoring page needs
+  const examAnswers = await api(baseUrl, "/api/v2/answers/173?mapel=SIMULASI-01", { token: adminToken });
+  assert.equal(examAnswers.status, 200);
+  const answerRow = examAnswers.json.data.find((a) => a.username === "SISWA01");
+  assert.ok(answerRow);
+  assert.equal(typeof answerRow.sisawaktu, "number");
+  assert.equal(answerRow.resetVersion, 0);
+
+  // Progress sync writes the countdown that the monitoring page and resume flow read
+  const progress = await api(baseUrl, "/api/v2/students/173/progress", {
+    method: "PUT",
+    token: modernToken,
+    body: { sisawaktu: 42, mapel: "SIMULASI-01", resetVersion: 0 }
+  });
+  assert.equal(progress.status, 200);
+  assert.equal(progress.json.data.sisawaktu, 42);
+  const answerAfterProgress = await api(baseUrl, "/api/v2/answers/173?mapel=SIMULASI-01", { token: adminToken });
+  assert.equal(answerAfterProgress.json.data.find((a) => a.username === "SISWA01").sisawaktu, 42);
+
+  // Real-time exam control socket receives force-finish, then reset-login
+  const ws = new WebSocket(
+    `ws://127.0.0.1:${instance.port}/api/v2/exam-control/173/SIMULASI-01/SISWA01`,
+    ["exam-control", `bearer.${modernToken}`]
+  );
+  await new Promise((resolve, reject) => {
+    ws.addEventListener("open", resolve, { once: true });
+    ws.addEventListener("error", () => reject(new Error("WebSocket connection failed")), { once: true });
+  });
+  const controlMessage = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("WebSocket message timed out")), 3000);
+    ws.addEventListener("message", (event) => {
+      clearTimeout(timer);
+      resolve(JSON.parse(event.data));
+    }, { once: true });
+  });
+  const forceFinish = await api(baseUrl, "/api/v2/exam-control/173/SIMULASI-01/SISWA01", {
+    method: "POST",
+    token: adminToken,
+    body: { action: "force-finish" }
+  });
+  assert.equal(forceFinish.status, 200);
+  assert.equal(forceFinish.json.delivered, 1);
+  assert.equal(forceFinish.json.forcedOffline, false);
+  const control = await controlMessage;
+  assert.equal(control.type, "exam-control");
+  assert.equal(control.action, "force-finish");
+  await new Promise((resolve) => {
+    ws.addEventListener("close", resolve, { once: true });
+    ws.close();
+  });
+
+  const resetLogin = await api(baseUrl, "/api/v2/exam-control/173/SIMULASI-01/SISWA01", {
+    method: "POST",
+    token: adminToken,
+    body: { action: "reset-login" }
+  });
+  assert.equal(resetLogin.status, 200);
+  assert.equal(resetLogin.json.delivered, 0);
+  assert.match(resetLogin.json.warning, /tidak terhubung/);
+  assert.equal(resetLogin.json.resetVersion, 1);
+  assert.equal(resetLogin.json.sisawaktu, 42);
+  const staleProgress = await api(baseUrl, "/api/v2/students/173/progress", {
+    method: "PUT",
+    token: modernToken,
+    body: { sisawaktu: 10, mapel: "SIMULASI-01", resetVersion: 0 }
+  });
+  assert.equal(staleProgress.status, 409);
+
   // Utility endpoints & traversal rejection
   const ipRes = await api(baseUrl, "/api/ip");
   assert.equal(ipRes.status, 200);
@@ -314,7 +558,7 @@ test("Full-stack CBT SMAN 4 Kota Bengkulu workflow", async (t) => {
   assert.match(avatarRes.text, /<svg/);
   const verRes = await api(baseUrl, "/api/cdn-keys/reactmandiri-version.json");
   assert.equal(verRes.status, 200);
-  assert.match(verRes.json, /^14\./);
+  assert.match(verRes.json, /^15\./);
   const archiveRes = await api(baseUrl, "/archives/soalujian---WP-DEMO");
   assert.equal(archiveRes.status, 200);
   assert.match(archiveRes.text, /Arsip Soal/);
@@ -363,4 +607,24 @@ test("Full-stack CBT SMAN 4 Kota Bengkulu workflow", async (t) => {
   assert.equal(resetRes.json.data.jawaban, 2);
   const subjectsAfterReset = await api(baseUrl, "/api/v2/subjects/173", { token: adminToken });
   assert.ok(subjectsAfterReset.json.data["SIMULASI-01"]);
+
+  // 12. 15.x reset also removes imported student accounts, not the schedule
+  const resetStudent = await api(baseUrl, "/api/v2/modern-students/173/SISWA05", {
+    method: "POST",
+    token: adminToken,
+    body: { username: "SISWA05", password: "PASS123", nama: "Peserta Lima", kelas: "XII IPA 1" }
+  });
+  assert.equal(resetStudent.status, 200);
+  const modernReset = await api(baseUrl, "/api/v2/modern-reset/173", {
+    method: "POST",
+    token: adminToken
+  });
+  assert.equal(modernReset.status, 200);
+  assert.equal(modernReset.json.data.siswa, 1);
+  assert.equal(modernReset.json.data.soal, 0);
+  assert.equal(modernReset.json.data.jawaban, 0);
+  const modernListAfterReset = await api(baseUrl, "/api/v2/modern-students/173", { token: adminToken });
+  assert.equal(modernListAfterReset.json.data.length, 0);
+  const subjectsAfterModernReset = await api(baseUrl, "/api/v2/exam-subjects/173", { token: adminToken });
+  assert.ok(subjectsAfterModernReset.json.data.some((s) => s.kode === "SIMULASI-01"));
 });

@@ -18,7 +18,7 @@ function buildSampleWordPressHtml(questions) {
 
 export function seedDatabase(db) {
   // Seed CDN metadata keys
-  if (db.getCdnKey("reactmandiri-version") === null) {
+  if (db.getCdnKey("reactmandiri-version") !== APP_VERSION) {
     db.setCdnKey("reactmandiri-version", APP_VERSION);
   }
   if (db.getCdnKey("react-mandiri-pengumuman") === null) {
@@ -70,9 +70,12 @@ export function seedDatabase(db) {
       subtest: "UMUM",
       tanggal: todayWib,
       waktu: "00:00",
+      class: "XII IPA 1, XII IPA 2",
       alokasi: "60",
       jumlahsoal: "5",
       dikerjakan: "5",
+      acaksoal: 0,
+      acakoption: 0,
       shuffle: "0",
       shuffle2: "0",
       guru: "guru01"
@@ -170,5 +173,38 @@ export function seedDatabase(db) {
         sisawaktu: 60
       }
     ]);
+  }
+
+  // 15.x student accounts. Existing databases are mirrored automatically by
+  // createDatabase(); this block covers a freshly-created database.
+  if (db.listModernStudents(DEFAULT_CBTINDEX).length === 0) {
+    const legacyStudents = db.listStudents(DEFAULT_CBTINDEX, "SIMULASI-01");
+    if (legacyStudents.length > 0) {
+      db.upsertModernStudents(
+        DEFAULT_CBTINDEX,
+        legacyStudents.map((student) => ({
+          username: student.user,
+          password: student.pass,
+          nama: student.nama,
+          tingkat: "XII",
+          kelas: student.nik || "",
+          keterangan1: student.nis || "",
+          keterangan2: student.nik2 || "",
+          server: student.server || "SERVER-A"
+        }))
+      );
+    }
+  }
+
+  // Subjects created by 14.x do not have a target class yet. Fill it from the
+  // student classes so the 15.x active-subject filter can match them.
+  const modernStudents = db.listModernStudents(DEFAULT_CBTINDEX);
+  const studentClasses = [...new Set(modernStudents.map((student) => student.kelas).filter(Boolean))].join(", ");
+  if (studentClasses) {
+    for (const subject of Object.values(db.listSubjects(DEFAULT_CBTINDEX))) {
+      if (!subject.class) {
+        db.upsertSubject(DEFAULT_CBTINDEX, subject.kode, { ...subject, class: studentClasses });
+      }
+    }
   }
 }

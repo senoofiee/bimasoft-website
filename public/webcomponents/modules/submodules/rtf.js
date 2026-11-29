@@ -2,10 +2,10 @@ import { w } from "./fn.js";
 
 // @ts-ignore
 try {
-  await import("https://cdn.jsdelivr.net/npm/hugerte@1.0.4/hugerte.min.js");
-  hugerte.baseURL = "https://cdn.jsdelivr.net/npm/hugerte@1.0.4";
-  hugerte.documentBaseURL = "https://cdn.jsdelivr.net/npm/hugerte@1.0.4";
-  hugerte.baseURI.source = "https://cdn.jsdelivr.net/npm/hugerte@1.0.4";
+  await import("/vendor/hugerte/hugerte.min.js");
+  hugerte.baseURL = "/vendor/hugerte";
+  hugerte.documentBaseURL = "/vendor/hugerte";
+  hugerte.baseURI.source = "/vendor/hugerte";
 } catch {
   // Optional editor script may be unavailable offline
 }

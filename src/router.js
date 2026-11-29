@@ -183,7 +183,14 @@ function isAuthorizedExamClient(pentest, req, body) {
   return true;
 }
 
-export function createRequestHandler(db, { uploadsDir = UPLOADS_DIR } = {}) {
+function studentMayAccess(claims, mapel, username) {
+  if (!claims || claims.hakAkses !== "student") return false;
+  if (String(claims.user || "").toUpperCase() !== String(username || "").toUpperCase()) return false;
+  const scopedMapel = String(claims.mapel || "").toUpperCase();
+  return !scopedMapel || scopedMapel === String(mapel || "").toUpperCase();
+}
+
+export function createRequestHandler(db, { uploadsDir = UPLOADS_DIR, examControl = null } = {}) {
   return async function handleRequest(req, res) {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, Accept");
@@ -637,7 +644,8 @@ export function createRequestHandler(db, { uploadsDir = UPLOADS_DIR } = {}) {
         if (method === "GET") {
           const claims = requireRoles(req, res, cbtindex, ["admin", "operator", "guru", "student"]);
           if (!claims) return;
-          if (claims.hakAkses === "student" && claims.mapel !== kode) {
+          if (claims.hakAkses === "student" && claims.mapel
+            && String(claims.mapel).toUpperCase() !== kode.toUpperCase()) {
             return sendJson(res, 403, { success: false, error: "Forbidden" });
           }
           const item = db.getSoal(cbtindex, kode);
@@ -708,8 +716,28 @@ export function createRequestHandler(db, { uploadsDir = UPLOADS_DIR } = {}) {
         const claims = requireRoles(req, res, cbtindex, ["student"]);
         if (!claims) return;
         const body = await readJsonBody(req);
-        db.updateStudentProgress(cbtindex, claims.mapel, claims.user, body.sisawaktu);
-        return sendJson(res, 200, { success: true, data: { sisawaktu: body.sisawaktu } });
+        const mapel = String(body.mapel || claims.mapel || "").trim();
+        if (!mapel || !studentMayAccess(claims, mapel, claims.user)) {
+          return sendJson(res, 403, { success: false, error: "Forbidden" });
+        }
+        if (db.isSubjectBlocked(cbtindex, mapel, claims.user)) {
+          return sendJson(res, 403, { success: false, error: "Akses mata pelajaran ini diblokir oleh pengawas" });
+        }
+        const result = db.updateStudentProgress(cbtindex, mapel, claims.user, body.sisawaktu, body.resetVersion);
+        if (result.conflict) {
+          return sendJson(res, 409, {
+            success: false,
+            error: "Sesi ujian telah direset. Silakan login kembali.",
+            resetVersion: result.resetVersion
+          });
+        }
+        return sendJson(res, 200, {
+          success: true,
+          data: {
+            sisawaktu: Math.max(0, Number.parseInt(String(body.sisawaktu), 10) || 0),
+            resetVersion: result.resetVersion
+          }
+        });
       }
 
       match = pathname.match(/^\/api\/v2\/students\/(\d+)$/);
@@ -742,7 +770,7 @@ export function createRequestHandler(db, { uploadsDir = UPLOADS_DIR } = {}) {
         if (cbtindex === null) return sendJson(res, 400, { success: false, error: "Invalid cbtindex" });
         const claims = requireRoles(req, res, cbtindex, ["admin", "operator", "guru", "pengawas", "student"]);
         if (!claims) return;
-        if (claims.hakAkses === "student" && (claims.mapel !== mapel || claims.user.toUpperCase() !== user.toUpperCase())) {
+        if (claims.hakAkses === "student" && !studentMayAccess(claims, mapel, user)) {
           return sendJson(res, 403, { success: false, error: "Forbidden" });
         }
         if (method === "GET") {
@@ -782,12 +810,22 @@ export function createRequestHandler(db, { uploadsDir = UPLOADS_DIR } = {}) {
         const claims = requireRoles(req, res, cbtindex, ["admin", "operator", "guru", "pengawas", "student"]);
         if (!claims) return;
         const body = await readJsonBody(req);
-        if (claims.hakAkses === "student") {
-          if (claims.mapel !== body.mapel || claims.user.toUpperCase() !== String(body.username || "").toUpperCase()) {
-            return sendJson(res, 403, { success: false, error: "Forbidden" });
-          }
+        const bodyMapel = String(body.mapel || "").trim();
+        const bodyUsername = String(body.username || "").trim();
+        if (claims.hakAkses === "student" && !studentMayAccess(claims, bodyMapel, bodyUsername)) {
+          return sendJson(res, 403, { success: false, error: "Forbidden" });
+        }
+        if (claims.hakAkses === "student" && db.isSubjectBlocked(cbtindex, bodyMapel, bodyUsername)) {
+          return sendJson(res, 403, { success: false, error: "Akses mata pelajaran ini diblokir oleh pengawas" });
         }
         const saved = db.upsertAnswer(cbtindex, body);
+        if (saved && saved.conflict) {
+          return sendJson(res, 409, {
+            success: false,
+            error: "Sesi ujian telah direset. Silakan login kembali.",
+            resetVersion: saved.resetVersion
+          });
+        }
         return sendJson(res, 200, { success: true, data: saved });
       }
 
@@ -799,7 +837,7 @@ export function createRequestHandler(db, { uploadsDir = UPLOADS_DIR } = {}) {
         if (cbtindex === null) return sendJson(res, 400, { success: false, error: "Invalid cbtindex" });
         const claims = requireRoles(req, res, cbtindex, ["admin", "operator", "guru", "pengawas", "student"]);
         if (!claims) return;
-        if (claims.hakAkses === "student" && (claims.mapel !== mapel || claims.user.toUpperCase() !== username.toUpperCase())) {
+        if (claims.hakAkses === "student" && !studentMayAccess(claims, mapel, username)) {
           return sendJson(res, 403, { success: false, error: "Forbidden" });
         }
         if (method === "GET") {
@@ -822,7 +860,7 @@ export function createRequestHandler(db, { uploadsDir = UPLOADS_DIR } = {}) {
         if (cbtindex === null) return sendJson(res, 400, { success: false, error: "Invalid cbtindex" });
         const claims = requireRoles(req, res, cbtindex, ["student"]);
         if (!claims) return;
-        if (claims.mapel !== mapel) {
+        if (!studentMayAccess(claims, mapel, claims.user)) {
           return sendJson(res, 403, { success: false, error: "Forbidden" });
         }
         const tenant = db.getTenant(cbtindex);
@@ -851,6 +889,311 @@ export function createRequestHandler(db, { uploadsDir = UPLOADS_DIR } = {}) {
         if (!claims) return;
         const summary = db.resetTenantData(cbtindex);
         return sendJson(res, 200, { success: true, data: summary });
+      }
+
+      // 12b. 15.x student login flow (account first, then choose subject)
+      match = pathname.match(/^\/api\/v2\/login\/student\/(\d+)$/);
+      if (match && method === "POST") {
+        const cbtindex = parseCbtIndex(match[1]);
+        if (cbtindex === null) return sendJson(res, 400, { success: false, error: "Invalid cbtindex" });
+        const body = await readJsonBody(req);
+        const username = String(body.username || "").trim().toUpperCase();
+        const password = String(body.password || "");
+        if (!username) return sendJson(res, 400, { success: false, error: "Username wajib diisi" });
+
+        let account = db.getModernStudentAuth(cbtindex, username);
+        if (!account) {
+          // Compatibility: mirror a 14.x per-subject student into the modern account table.
+          for (const kode of Object.keys(db.listSubjects(cbtindex))) {
+            const legacy = db.getStudent(cbtindex, kode, username);
+            if (!legacy) continue;
+            db.upsertModernStudents(cbtindex, [{
+              username: legacy.user,
+              password: legacy.pass,
+              nama: legacy.nama,
+              tingkat: "",
+              kelas: legacy.nik || "",
+              keterangan1: legacy.nis || "",
+              keterangan2: legacy.nik2 || "",
+              server: legacy.server || ""
+            }]);
+            account = db.getModernStudentAuth(cbtindex, username);
+            break;
+          }
+        }
+        if (!account) {
+          return sendJson(res, 401, { success: false, error: "Username atau password salah" });
+        }
+        const expectedPassword = String(account.password || "");
+        const passwordValid = expectedPassword !== "" && (
+          password === expectedPassword
+          || password.toUpperCase() === expectedPassword.toUpperCase()
+        );
+        if (!passwordValid) {
+          return sendJson(res, 401, { success: false, error: "Username atau password salah" });
+        }
+
+        const student = {
+          id: account.username,
+          username: account.username,
+          nama: account.nama,
+          tingkat: account.tingkat,
+          kelas: account.kelas,
+          keterangan1: account.keterangan1,
+          keterangan2: account.keterangan2,
+          server: account.server
+        };
+        const token = signJwt({
+          user: account.username,
+          username: account.username,
+          nama: account.nama,
+          kelas: account.kelas,
+          role: "student",
+          hakAkses: "student",
+          index: cbtindex,
+          cbtindex
+        });
+        return sendJson(res, 200, { success: true, data: { token, student } });
+      }
+
+      match = pathname.match(/^\/api\/v2\/student\/subjects\/(\d+)\/active$/);
+      if (match && method === "GET") {
+        const cbtindex = parseCbtIndex(match[1]);
+        if (cbtindex === null) return sendJson(res, 400, { success: false, error: "Invalid cbtindex" });
+        const claims = requireRoles(req, res, cbtindex, ["student"]);
+        if (!claims) return;
+        const subjects = db.listExamSubjects(cbtindex)
+          .filter((subject) => !db.isSubjectBlocked(cbtindex, subject.kode, claims.user));
+        return sendJson(res, 200, {
+          success: true,
+          data: { subjects, dateTime: new Date().toISOString() }
+        });
+      }
+
+      // 12c. 15.x modern student accounts
+      match = pathname.match(/^\/api\/v2\/modern-students\/(\d+)$/);
+      if (match && (method === "GET" || method === "POST" || method === "DELETE")) {
+        const cbtindex = parseCbtIndex(match[1]);
+        if (cbtindex === null) return sendJson(res, 400, { success: false, error: "Invalid cbtindex" });
+        if (method === "GET") {
+          const claims = requireRoles(req, res, cbtindex, ["admin", "operator", "guru", "pengawas"]);
+          if (!claims) return;
+          return sendJson(res, 200, { success: true, data: db.listModernStudents(cbtindex) });
+        }
+        const claims = requireRoles(req, res, cbtindex, ["admin", "operator"]);
+        if (!claims) return;
+        const body = await readJsonBody(req);
+        if (method === "POST") {
+          const students = Array.isArray(body.students) ? body.students : [];
+          if (students.length === 0) {
+            return sendJson(res, 400, { success: false, error: "Daftar siswa kosong" });
+          }
+          const incoming = students.map((student) => ({
+            ...student,
+            username: String(student.username || student.user || "").trim().toUpperCase(),
+            password: String(student.password ?? student.pass ?? "")
+          }));
+          const missingPassword = incoming
+            .filter((student) => student.username && !student.password && !db.getModernStudent(cbtindex, student.username))
+            .map((student) => student.username);
+          if (missingPassword.length > 0) {
+            return sendJson(res, 400, {
+              success: false,
+              error: `Password wajib diisi untuk akun baru: ${missingPassword.slice(0, 5).join(", ")}`
+            });
+          }
+          const saved = db.upsertModernStudents(cbtindex, incoming);
+          return sendJson(res, 200, { success: true, data: saved });
+        }
+        const usernames = Array.isArray(body.usernames) ? body.usernames : [];
+        if (usernames.length === 0) {
+          return sendJson(res, 400, { success: false, error: "Tidak ada siswa yang dipilih" });
+        }
+        const deleted = db.deleteModernStudents(cbtindex, usernames);
+        return sendJson(res, 200, { success: true, data: { deleted } });
+      }
+
+      match = pathname.match(/^\/api\/v2\/modern-students\/(\d+)\/([^/]+)$/);
+      if (match && (method === "POST" || method === "PUT" || method === "DELETE")) {
+        const cbtindex = parseCbtIndex(match[1]);
+        const username = decodeURIComponent(match[2]).trim();
+        if (cbtindex === null || !username) {
+          return sendJson(res, 400, { success: false, error: "Invalid student request" });
+        }
+        const claims = requireRoles(req, res, cbtindex, ["admin", "operator"]);
+        if (!claims) return;
+        if (method === "DELETE") {
+          const deleted = db.deleteModernStudents(cbtindex, [username]);
+          if (!deleted) return sendJson(res, 404, { success: false, error: "Siswa tidak ditemukan" });
+          return sendJson(res, 200, { success: true, data: { username } });
+        }
+        const body = await readJsonBody(req);
+        if (method === "POST") {
+          if (db.getModernStudent(cbtindex, username)) {
+            return sendJson(res, 409, { success: false, error: `Username ${username} sudah terdaftar` });
+          }
+          if (!body.password || !body.nama || !body.kelas) {
+            return sendJson(res, 400, { success: false, error: "Username, password, nama, dan kelas wajib diisi" });
+          }
+          const saved = db.upsertModernStudents(cbtindex, [{ ...body, username }]);
+          return sendJson(res, 200, { success: true, data: saved[0] });
+        }
+        const updated = db.updateModernStudent(cbtindex, username, body);
+        if (!updated) return sendJson(res, 404, { success: false, error: "Siswa tidak ditemukan" });
+        return sendJson(res, 200, { success: true, data: updated });
+      }
+
+      // 12d. 15.x exam scheduling (exam-subjects) and per-subject answer keys
+      match = pathname.match(/^\/api\/v2\/exam-subjects\/(\d+)$/);
+      if (match && method === "GET") {
+        const cbtindex = parseCbtIndex(match[1]);
+        if (cbtindex === null) return sendJson(res, 400, { success: false, error: "Invalid cbtindex" });
+        const claims = requireRoles(req, res, cbtindex, ["admin", "operator", "guru", "pengawas"]);
+        if (!claims) return;
+        let subjects = db.listExamSubjects(cbtindex);
+        if (claims.hakAkses === "guru") {
+          subjects = subjects.filter((subject) => !subject.guru || subject.guru === claims.username);
+        }
+        return sendJson(res, 200, { success: true, data: subjects });
+      }
+
+      match = pathname.match(/^\/api\/v2\/exam-subjects\/(\d+)\/([^/]+)$/);
+      if (match && (method === "PUT" || method === "DELETE")) {
+        const cbtindex = parseCbtIndex(match[1]);
+        const kode = decodeURIComponent(match[2]).trim();
+        if (cbtindex === null || !kode) {
+          return sendJson(res, 400, { success: false, error: "Invalid exam subject request" });
+        }
+        const claims = requireRoles(req, res, cbtindex, ["admin", "operator", "guru"]);
+        if (!claims) return;
+        const existing = db.getSubject(cbtindex, kode);
+        if (claims.hakAkses === "guru" && existing && existing.guru && existing.guru !== claims.username) {
+          return sendJson(res, 403, { success: false, error: "Anda tidak memiliki akses ke mapel ini" });
+        }
+        if (method === "DELETE") {
+          const deleted = db.deleteExamSubject(cbtindex, kode);
+          if (!deleted) return sendJson(res, 404, { success: false, error: "Mapel tidak ditemukan" });
+          return sendJson(res, 200, { success: true, data: { kode } });
+        }
+        const body = await readJsonBody(req);
+        if (claims.hakAkses === "guru") body.guru = claims.username;
+        const saved = db.upsertExamSubject(cbtindex, kode, body);
+        return sendJson(res, 200, { success: true, data: saved });
+      }
+
+      match = pathname.match(/^\/api\/v2\/kunci\/(\d+)\/([^/]+)$/);
+      if (match && method === "POST") {
+        const cbtindex = parseCbtIndex(match[1]);
+        const kode = decodeURIComponent(match[2]);
+        if (cbtindex === null) return sendJson(res, 400, { success: false, error: "Invalid cbtindex" });
+        const claims = requireRoles(req, res, cbtindex, ["admin", "operator", "guru"]);
+        if (!claims) return;
+        const existing = db.getSubject(cbtindex, kode);
+        if (claims.hakAkses === "guru" && existing && existing.guru && existing.guru !== claims.username) {
+          return sendJson(res, 403, { success: false, error: "Anda tidak memiliki akses ke mapel ini" });
+        }
+        const body = await readJsonBody(req);
+        const saved = db.setExamKey(cbtindex, kode, body);
+        return sendJson(res, 200, { success: true, data: saved });
+      }
+
+      // 12e. Per-student subject access blocks used by the 15.x monitoring page
+      match = pathname.match(/^\/api\/v2\/subject-access\/(\d+)\/([^/]+)$/);
+      if (match && method === "GET") {
+        const cbtindex = parseCbtIndex(match[1]);
+        const mapel = decodeURIComponent(match[2]);
+        if (cbtindex === null) return sendJson(res, 400, { success: false, error: "Invalid cbtindex" });
+        const claims = requireRoles(req, res, cbtindex, ["admin", "operator", "guru", "pengawas"]);
+        if (!claims) return;
+        return sendJson(res, 200, { success: true, data: db.listSubjectAccess(cbtindex, mapel) });
+      }
+
+      match = pathname.match(/^\/api\/v2\/subject-access\/(\d+)\/([^/]+)\/([^/]+)$/);
+      if (match && (method === "PUT" || method === "DELETE")) {
+        const cbtindex = parseCbtIndex(match[1]);
+        const mapel = decodeURIComponent(match[2]);
+        const username = decodeURIComponent(match[3]);
+        if (cbtindex === null) return sendJson(res, 400, { success: false, error: "Invalid cbtindex" });
+        const claims = requireRoles(req, res, cbtindex, ["admin", "operator", "guru"]);
+        if (!claims) return;
+        if (method === "PUT") {
+          return sendJson(res, 200, { success: true, data: db.blockSubjectAccess(cbtindex, mapel, username) });
+        }
+        const deleted = db.unblockSubjectAccess(cbtindex, mapel, username);
+        return sendJson(res, 200, { success: true, data: { username, deleted } });
+      }
+
+      // 12f. Real-time exam monitoring (WebSocket hub is attached in server.js)
+      match = pathname.match(/^\/api\/v2\/exam-control\/(\d+)\/([^/]+)\/([^/]+)$/);
+      if (match && method === "POST") {
+        const cbtindex = parseCbtIndex(match[1]);
+        const mapel = decodeURIComponent(match[2]);
+        const username = decodeURIComponent(match[3]);
+        if (cbtindex === null) return sendJson(res, 400, { success: false, error: "Invalid cbtindex" });
+        const claims = requireRoles(req, res, cbtindex, ["admin", "operator", "guru", "pengawas"]);
+        if (!claims) return;
+        const student = db.getStudent(cbtindex, mapel, username);
+        if (!student) return sendJson(res, 404, { success: false, error: "Siswa tidak ditemukan" });
+        if (claims.hakAkses === "pengawas") {
+          const supervisorServer = String(claims.idserver || claims.server || "").trim();
+          if (supervisorServer && student.server && student.server !== supervisorServer) {
+            return sendJson(res, 403, { success: false, error: "Siswa bukan peserta server Anda" });
+          }
+        }
+        const body = await readJsonBody(req);
+        const action = String(body.action || "").trim();
+        if (!["reset-login", "reset-selesai", "force-finish"].includes(action)) {
+          return sendJson(res, 400, { success: false, error: "Aksi monitoring tidak dikenal" });
+        }
+        if (action === "force-finish") {
+          const connected = examControl ? examControl.isConnected(cbtindex, mapel, username) : false;
+          if (!connected && !body.forceOffline) {
+            return sendJson(res, 409, {
+              success: false,
+              error: "Student is not connected to exam monitoring"
+            });
+          }
+          let delivered = 0;
+          if (connected && examControl) {
+            delivered = examControl.publish(cbtindex, mapel, username, { action: "force-finish", forceOffline: false });
+          }
+          let finish = null;
+          if (!connected) finish = db.forceFinishExam(cbtindex, mapel, username);
+          return sendJson(res, 200, {
+            success: true,
+            delivered,
+            forcedOffline: !connected,
+            sisawaktu: finish ? finish.sisawaktu : (db.getAnswer(cbtindex, mapel, username)?.sisawaktu ?? 0)
+          });
+        }
+        const result = db.resetExamAccess(cbtindex, mapel, username, { reopen: action === "reset-selesai" });
+        const delivered = examControl
+          ? examControl.publish(cbtindex, mapel, username, { action: "reset-login", source: action })
+          : 0;
+        return sendJson(res, 200, {
+          success: true,
+          delivered,
+          sisawaktu: result.sisawaktu,
+          resetVersion: result.resetVersion,
+          ...(delivered === 0 ? { warning: "Siswa sedang tidak terhubung ke monitoring" } : {})
+        });
+      }
+
+      match = pathname.match(/^\/api\/v2\/modern-reset\/(\d+)$/);
+      if (match && method === "POST") {
+        const cbtindex = parseCbtIndex(match[1]);
+        if (cbtindex === null) return sendJson(res, 400, { success: false, error: "Invalid cbtindex" });
+        const claims = requireRoles(req, res, cbtindex, ["admin"]);
+        if (!claims) return;
+        const result = db.resetTenantData(cbtindex);
+        return sendJson(res, 200, {
+          success: true,
+          data: {
+            ...result,
+            // 15.x only renders `siswa`; include imported accounts as well.
+            siswa: (result.siswa || 0) + (result.modernSiswa || 0)
+          }
+        });
       }
 
       // 13. Static assets & SPA fallback
