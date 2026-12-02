@@ -28,7 +28,7 @@ test("Full-stack CBT SMAN 4 Kota Bengkulu workflow", async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cbt-smanpa-test-"));
   const dbPath = path.join(tmpDir, "test.sqlite");
   const uploadsDir = path.join(tmpDir, "uploads");
-  const instance = await startServer({ port: 0, host: "127.0.0.1", dbPath, uploadsDir });
+  const instance = await startServer({ port: 0, host: "127.0.0.1", dbPath, uploadsDir, accessLog: false });
   const baseUrl = `http://127.0.0.1:${instance.port}`;
 
   t.after(async () => {

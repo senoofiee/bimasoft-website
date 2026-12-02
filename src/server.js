@@ -1,16 +1,23 @@
 import http from "node:http";
+import { accessLogPath, logHttpAccess } from "./access-log.js";
 import { DEFAULT_CBTINDEX, HOST, PORT } from "./config.js";
 import { createDatabase } from "./db.js";
 import { createExamControlHub } from "./exam-control.js";
 import { seedDatabase } from "./seed.js";
 import { createRequestHandler } from "./router.js";
 
-export function startServer({ port = PORT, host = HOST, dbPath, uploadsDir } = {}) {
+export function startServer({ port = PORT, host = HOST, dbPath, uploadsDir, accessLog = process.env.ACCESS_LOG !== "0" } = {}) {
   const db = createDatabase(dbPath);
   seedDatabase(db);
-  const examControl = createExamControlHub();
+  const examControl = createExamControlHub({ accessLog });
   const handler = createRequestHandler(db, { uploadsDir, examControl });
-  const server = http.createServer(handler);
+  const server = http.createServer((req, res) => {
+    if (accessLog) {
+      const startedAt = process.hrtime.bigint();
+      res.once("finish", () => logHttpAccess(req, res, startedAt));
+    }
+    handler(req, res);
+  });
   examControl.attach(server);
 
   return new Promise((resolve, reject) => {
@@ -40,6 +47,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const instance = await startServer();
   console.log(`CBT SMAN 4 Kota Bengkulu (index ${DEFAULT_CBTINDEX}) running at http://localhost:${instance.port}`);
   console.log("Admin URL: http://localhost:" + instance.port + "/#/admin");
+  const logPath = accessLogPath();
+  if (logPath) console.log(`Access log: ${logPath} (set ACCESS_LOG=0 to disable)`);
   console.log("Default seeded accounts (change via Admin -> Users / env vars):");
   console.log("  Admin    : admin / admin123");
   console.log("  Operator : operator / operator123");

@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { logWebSocketAccess } from "./access-log.js";
 import { verifyJwt } from "./auth.js";
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -73,7 +74,7 @@ function decodeFrames(buffer) {
   return { frames, rest: buffer.subarray(offset) };
 }
 
-export function createExamControlHub() {
+export function createExamControlHub({ accessLog = true } = {}) {
   const rooms = new Map();
   let attachedServer = null;
   let upgradeHandler = null;
@@ -189,6 +190,7 @@ export function createExamControlHub() {
         socket.destroy();
         return;
       }
+      logWebSocketAccess(req, parsedUrl.pathname, accessLog);
       if (String(req.headers.upgrade || "").toLowerCase() !== "websocket"
         || !req.headers["sec-websocket-key"]) {
         socket.destroy();
