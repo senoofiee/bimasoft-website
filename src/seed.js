@@ -1,4 +1,4 @@
-import { APP_VERSION, DEFAULT_CBTINDEX, DEFAULT_DOMAIN, DEFAULT_PENTEST_173 } from "./config.js";
+import { APP_VERSION, DEFAULT_CBTINDEX, DEFAULT_DOMAIN, DEFAULT_PENTEST } from "./config.js";
 
 function buildSampleWordPressHtml(questions) {
   const rows = questions
@@ -28,18 +28,18 @@ export function seedDatabase(db) {
     );
   }
 
-  // Seed tenant 173 (cbt-smanpa.sch.id) if missing
+  // Seed default tenant if missing
   if (!db.getTenant(DEFAULT_CBTINDEX)) {
-    db.upsertTenant(DEFAULT_CBTINDEX, DEFAULT_DOMAIN, DEFAULT_PENTEST_173);
+    db.upsertTenant(DEFAULT_CBTINDEX, DEFAULT_DOMAIN, DEFAULT_PENTEST);
   }
 
-  // Seed default staff accounts only when no admin exists for tenant 173
+  // Seed default staff accounts only when no admin exists for default tenant
   const existingAdmins = db.listStaff(DEFAULT_CBTINDEX, "admin");
   if (existingAdmins.length === 0) {
     db.createStaff(DEFAULT_CBTINDEX, "admin", {
       username: process.env.ADMIN_USERNAME || "admin",
       password: process.env.ADMIN_PASSWORD || "admin123",
-      nama: "Administrator SMAN 4"
+      nama: "Administrator CBT"
     });
     db.createStaff(DEFAULT_CBTINDEX, "operator", {
       username: "operator",
@@ -66,7 +66,7 @@ export function seedDatabase(db) {
     const sampleKode = "SIMULASI-01";
     db.upsertSubject(DEFAULT_CBTINDEX, sampleKode, {
       kode: sampleKode,
-      nama: "SIMULASI CBT SMAN 4",
+      nama: "SIMULASI CBT ONLINE",
       subtest: "UMUM",
       tanggal: todayWib,
       waktu: "00:00",
@@ -84,13 +84,13 @@ export function seedDatabase(db) {
     const sampleQuestions = [
       {
         noasli: 1,
-        soal: "<p>Ibu kota Provinsi Bengkulu tempat SMA Negeri 4 berada adalah ...</p>",
+        soal: "<p>Sistem ujian berbasis komputer yang diakses melalui peramban web dikenal dengan istilah ...</p>",
         options: [
-          { optionasli: "A", answer: "Kota Bengkulu" },
-          { optionasli: "B", answer: "Palembang" },
-          { optionasli: "C", answer: "Padang" },
-          { optionasli: "D", answer: "Jambi" },
-          { optionasli: "E", answer: "Bandar Lampung" }
+          { optionasli: "A", answer: "Computer Based Test (CBT)" },
+          { optionasli: "B", answer: "Paper Based Test (PBT)" },
+          { optionasli: "C", answer: "Oral Based Test" },
+          { optionasli: "D", answer: "Physical Based Test" },
+          { optionasli: "E", answer: "Manual Based Test" }
         ]
       },
       {

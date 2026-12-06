@@ -6,5 +6,6 @@ data/*.log
 data/uploads/*
 !data/uploads/.gitkeep
 .env
+.vercel
 *.log
 .DS_Store

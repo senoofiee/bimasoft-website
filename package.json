@@ -1,7 +1,7 @@
 {
   "name": "bimasoft-website",
   "version": "1.0.0",
-  "description": "Self-hosted full-stack reconstruction of cbt-smanpa.sch.id (Bimasoft CBT v2)",
+  "description": "Self-hosted full-stack CBT Online application (Bimasoft CBT v2)",
   "type": "module",
   "engines": {
     "node": ">=24.0.0"
@@ -14,7 +14,6 @@
   "keywords": [
     "cbt",
     "bimasoft",
-    "sman4",
     "exam",
     "sqlite"
   ],

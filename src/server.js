@@ -45,7 +45,7 @@ export function startServer({ port = PORT, host = HOST, dbPath, uploadsDir, acce
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const instance = await startServer();
-  console.log(`CBT SMAN 4 Kota Bengkulu (index ${DEFAULT_CBTINDEX}) running at http://localhost:${instance.port}`);
+  console.log(`CBT Online Mandiri (index ${DEFAULT_CBTINDEX}) running at http://localhost:${instance.port}`);
   console.log("Admin URL: http://localhost:" + instance.port + "/#/admin");
   const logPath = accessLogPath();
   if (logPath) console.log(`Access log: ${logPath} (set ACCESS_LOG=0 to disable)`);

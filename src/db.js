@@ -288,7 +288,7 @@ export function createDatabase(dbPath = DB_PATH) {
 
     setPentest(cbtindex, pentest) {
       const existing = this.getTenant(cbtindex);
-      const domain = existing ? existing.domain : "cbt-smanpa.sch.id";
+      const domain = existing ? existing.domain : "cbt.local";
       return this.upsertTenant(cbtindex, domain, pentest).pentest;
     },
 
@@ -755,10 +755,12 @@ export function createDatabase(dbPath = DB_PATH) {
 
     listAnswers(cbtindex, mapel) {
       return db.prepare(`
-        SELECT a.*, s.sisawaktu AS student_sisawaktu, s.nama AS student_nama
+        SELECT a.*, s.sisawaktu AS student_sisawaktu, COALESCE(ms.nama, s.nama, a.username) AS student_nama
         FROM answers a
         LEFT JOIN students s
           ON s.cbtindex = a.cbtindex AND s.mapel = a.mapel AND UPPER(s.user) = UPPER(a.username)
+        LEFT JOIN modern_students ms
+          ON ms.cbtindex = a.cbtindex AND UPPER(ms.username) = UPPER(a.username)
         WHERE a.cbtindex = ? AND a.mapel = ?
         ORDER BY a.username ASC
       `).all(cbtindex, mapel)
@@ -767,10 +769,12 @@ export function createDatabase(dbPath = DB_PATH) {
 
     getAnswer(cbtindex, mapel, username) {
       const row = db.prepare(`
-        SELECT a.*, s.sisawaktu AS student_sisawaktu, s.nama AS student_nama
+        SELECT a.*, s.sisawaktu AS student_sisawaktu, COALESCE(ms.nama, s.nama, a.username) AS student_nama
         FROM answers a
         LEFT JOIN students s
           ON s.cbtindex = a.cbtindex AND s.mapel = a.mapel AND UPPER(s.user) = UPPER(a.username)
+        LEFT JOIN modern_students ms
+          ON ms.cbtindex = a.cbtindex AND UPPER(ms.username) = UPPER(a.username)
         WHERE a.cbtindex = ? AND a.mapel = ? AND UPPER(a.username) = UPPER(?)
       `).get(cbtindex, mapel, username);
       return formatAnswer(row);
@@ -845,7 +849,7 @@ export function createDatabase(dbPath = DB_PATH) {
 
     resetExamAccess(cbtindex, mapel, username, { reopen = false } = {}) {
       const subject = this.getSubject(cbtindex, mapel) || {};
-      const student = this.getStudent(cbtindex, mapel, username);
+      const student = this.getStudent(cbtindex, mapel, username) || this.getModernStudent(cbtindex, username);
       const existing = this.getAnswer(cbtindex, mapel, username);
       const alokasi = Number.parseInt(String(subject.alokasi ?? 0), 10) || 0;
       const currentRemaining = existing && existing.sisawaktu !== null && existing.sisawaktu !== undefined
@@ -880,7 +884,7 @@ export function createDatabase(dbPath = DB_PATH) {
 
     forceFinishExam(cbtindex, mapel, username) {
       const existing = this.getAnswer(cbtindex, mapel, username);
-      const student = this.getStudent(cbtindex, mapel, username);
+      const student = this.getStudent(cbtindex, mapel, username) || this.getModernStudent(cbtindex, username);
       const finishedAt = now();
       const saved = this.upsertAnswer(cbtindex, {
         key: existing ? existing.key : `${mapel}-${username}`,
@@ -914,44 +918,84 @@ export function createDatabase(dbPath = DB_PATH) {
     },
 
     getLiveScores(cbtindex, mapel, server = "") {
-      let sql = `
-        SELECT s.user, s.nama, s.server, s.nilai, s.waktu_selesai, s.sisawaktu,
-               COALESCE(a.status, 4) AS status, a.selesai AS ans_selesai, a.jawaban_json, a.reset_version
-        FROM students s
-        LEFT JOIN answers a
-          ON a.cbtindex = s.cbtindex AND a.mapel = s.mapel AND UPPER(a.username) = UPPER(s.user)
-        WHERE s.cbtindex = ? AND s.mapel = ?
-      `;
-      const params = [cbtindex, mapel];
-      if (server && server !== "ALL") {
-        sql += " AND UPPER(s.server) = UPPER(?)";
-        params.push(server);
-      }
-      const rows = db.prepare(sql).all(...params);
+      const filterServer = server && server !== "ALL" ? server.toUpperCase() : "";
       const keyRow = db.prepare("SELECT kunci_json, bobot_json FROM datakunci WHERE cbtindex = ? AND kode = ?").get(cbtindex, mapel);
       const subj = this.getSubject(cbtindex, mapel) || {};
       const dikerjakan = Number.parseInt(String(subj.dikerjakan || "0"), 10) || 0;
       const kunci = keyRow ? safeParse(keyRow.kunci_json, null) : null;
       const bobot = keyRow ? safeParse(keyRow.bobot_json, null) : null;
 
-      return rows.map((row) => {
+      const byUser = new Map();
+      const legacyRows = db.prepare(`
+        SELECT s.user, s.nama, s.server, s.nilai, s.waktu_selesai, s.sisawaktu,
+               COALESCE(a.status, 4) AS status, a.selesai AS ans_selesai, a.jawaban_json, a.sisawaktu AS ans_sisawaktu, a.reset_version
+        FROM students s
+        LEFT JOIN answers a
+          ON a.cbtindex = s.cbtindex AND a.mapel = s.mapel AND UPPER(a.username) = UPPER(s.user)
+        WHERE s.cbtindex = ? AND s.mapel = ?
+      `).all(cbtindex, mapel);
+
+      for (const row of legacyRows) {
+        const key = String(row.user || "").toUpperCase();
+        byUser.set(key, {
+          user: row.user,
+          nama: row.nama,
+          server: row.server || "",
+          nilai: row.nilai,
+          status: row.status === 4 ? null : row.status,
+          waktuSelesai: row.ans_selesai || row.waktu_selesai || "",
+          sisawaktu: row.ans_sisawaktu ?? row.sisawaktu ?? 0,
+          resetVersion: row.reset_version ?? 0,
+          jawabanJson: row.jawaban_json || null
+        });
+      }
+
+      const answerRows = db.prepare(`
+        SELECT a.username, a.server, a.status, a.selesai, a.jawaban_json, a.sisawaktu, a.reset_version,
+               COALESCE(ms.nama, a.username) AS modern_nama, COALESCE(ms.server, '') AS modern_server
+        FROM answers a
+        LEFT JOIN modern_students ms
+          ON ms.cbtindex = a.cbtindex AND UPPER(ms.username) = UPPER(a.username)
+        WHERE a.cbtindex = ? AND a.mapel = ?
+      `).all(cbtindex, mapel);
+
+      for (const row of answerRows) {
+        const key = String(row.username || "").toUpperCase();
+        if (byUser.has(key)) continue;
+        byUser.set(key, {
+          user: row.username,
+          nama: row.modern_nama || row.username,
+          server: row.server || row.modern_server || "",
+          nilai: 0,
+          status: row.status,
+          waktuSelesai: row.selesai || "",
+          sisawaktu: row.sisawaktu ?? 0,
+          resetVersion: row.reset_version ?? 0,
+          jawabanJson: row.jawaban_json || null
+        });
+      }
+
+      const results = [];
+      for (const row of byUser.values()) {
+        if (filterServer && String(row.server || "").toUpperCase() !== filterServer) continue;
         let nilaiNum = Number(row.nilai) || 0;
-        if (kunci && bobot && row.jawaban_json) {
-          const calc = hitungNilai(safeParse(row.jawaban_json, {}), kunci, bobot, dikerjakan);
+        if (kunci && bobot && row.jawabanJson) {
+          const calc = hitungNilai(safeParse(row.jawabanJson, {}), kunci, bobot, dikerjakan);
           nilaiNum = Number.parseFloat(calc.nilai) || 0;
         }
-        return {
+        results.push({
           user: row.user,
           username: row.user,
           nama: row.nama,
           server: row.server,
-          status: row.status === 4 ? null : row.status,
-          waktuSelesai: row.ans_selesai || row.waktu_selesai || "",
-          sisawaktu: row.sisawaktu ?? 0,
-          resetVersion: row.reset_version ?? 0,
+          status: row.status,
+          waktuSelesai: row.waktuSelesai,
+          sisawaktu: row.sisawaktu,
+          resetVersion: row.resetVersion,
           nilai: nilaiNum
-        };
-      });
+        });
+      }
+      return results;
     },
 
     resetTenantData(cbtindex) {

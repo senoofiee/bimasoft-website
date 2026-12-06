@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DATA_DIR } from "./config.js";
 
-const ENABLED = process.env.ACCESS_LOG !== "0";
+const ENABLED = process.env.ACCESS_LOG !== "0" && !process.env.VERCEL;
 const LOG_FILE = path.resolve(process.env.ACCESS_LOG_FILE || path.join(DATA_DIR, "access.log"));
 const TO_CONSOLE = process.env.ACCESS_LOG_CONSOLE === "1";
 

@@ -1,29 +1,33 @@
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..");
 
-export const DEFAULT_CBTINDEX = 173;
-export const DEFAULT_DOMAIN = "cbt-smanpa.sch.id";
-export const APP_VERSION = "15.0.0. Last Update: 2026-11-29";
+export const DEFAULT_CBTINDEX = 1;
+export const DEFAULT_DOMAIN = "cbt.local";
+export const APP_VERSION = "15.2.0. Last Update: 2026-12-03";
 
 export const PORT = Number.parseInt(process.env.PORT || "3000", 10);
 export const HOST = process.env.HOST || "0.0.0.0";
 
-export const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(ROOT_DIR, "data"));
+const DEFAULT_DATA_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), "bimasoft-cbt")
+  : path.join(ROOT_DIR, "data");
+export const DATA_DIR = path.resolve(process.env.DATA_DIR || DEFAULT_DATA_DIR);
 export const DB_PATH = path.resolve(process.env.DB_PATH || path.join(DATA_DIR, "cbt.sqlite"));
 export const UPLOADS_DIR = path.resolve(process.env.UPLOADS_DIR || path.join(DATA_DIR, "uploads"));
 export const PUBLIC_DIR = path.resolve(ROOT_DIR, "public");
 
-export const JWT_SECRET = process.env.JWT_SECRET || "cbt-smanpa-local-jwt-secret-change-in-prod";
-export const TOKEN_BASE_SECRET = process.env.TOKEN_BASE_SECRET || "SMANPA173BIMASOFT";
+export const JWT_SECRET = process.env.JWT_SECRET || "cbt-online-local-jwt-secret-change-in-prod";
+export const TOKEN_BASE_SECRET = process.env.TOKEN_BASE_SECRET || "CBTONLINE1BIMASOFT";
 
 export const EXAM_CLIENT_WARNING =
   "<p style='color:red; font-weight:bold'>Silakan Menggunakan Aplikasi Exam Client Yang Disediakan oleh Sekolah</p>";
 
-// Baseline settings for cbt-smanpa.sch.id (cbtindex 173)
-export const DEFAULT_PENTEST_173 = {
+// Baseline settings for default tenant
+export const DEFAULT_PENTEST = {
   allmapel: 1,
   allmapel_pengawas: 0,
   ataspassinggrade: "",
@@ -48,7 +52,7 @@ export const DEFAULT_PENTEST_173 = {
   logo: "/images/school-logo.png",
   minimalsisawaktu: 0,
   modetimer: "Dynamic",
-  namasekolah: "SMA NEGERI 4 KOTA BENGKULU",
+  namasekolah: "CBT ONLINE MANDIRI",
   nextrefresh: "",
   nilaipassinggrade: 0,
   nilai_pengawas: 1,
@@ -66,7 +70,7 @@ export const DEFAULT_PENTEST_173 = {
   tema: "theme4",
   headerBackground: "",
   appsignature: "",
-  useragent: "dkg-cbt-sekolahkita.co.id",
+  useragent: "",
   wajibexam: "Examkey",
   importsoal_pengawas: "1",
   forceselesai_pengawas: "1",
