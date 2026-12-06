@@ -1,10 +1,25 @@
 import http from "node:http";
 import { accessLogPath, logHttpAccess } from "./access-log.js";
-import { DEFAULT_CBTINDEX, HOST, PORT } from "./config.js";
+import { DEFAULT_CBTINDEX, HOST, PORT, UPLOADS_DIR } from "./config.js";
 import { createDatabase } from "./db.js";
 import { createExamControlHub } from "./exam-control.js";
 import { seedDatabase } from "./seed.js";
 import { createRequestHandler } from "./router.js";
+
+let serverlessHandler = null;
+
+function getServerlessHandler() {
+  if (!serverlessHandler) {
+    const db = createDatabase();
+    seedDatabase(db);
+    serverlessHandler = createRequestHandler(db, { uploadsDir: UPLOADS_DIR, examControl: null });
+  }
+  return serverlessHandler;
+}
+
+export default function handleVercelRequest(req, res) {
+  return getServerlessHandler()(req, res);
+}
 
 export function startServer({ port = PORT, host = HOST, dbPath, uploadsDir, accessLog = process.env.ACCESS_LOG !== "0" } = {}) {
   const db = createDatabase(dbPath);

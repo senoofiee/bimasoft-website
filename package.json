@@ -4,7 +4,7 @@
   "description": "Self-hosted full-stack CBT Online application (Bimasoft CBT v2)",
   "type": "module",
   "engines": {
-    "node": ">=24.0.0"
+    "node": "24.x"
   },
   "scripts": {
     "start": "node src/server.js",

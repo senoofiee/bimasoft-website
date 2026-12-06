@@ -1,16 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "outputDirectory": "public",
   "functions": {
-    "api/index.js": {
-      "includeFiles": "src/**"
+    "src/server.js": {
+      "includeFiles": "public/index.html"
     }
-  },
-  "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api/index?__path=/api/$1" },
-    { "source": "/wp-json/(.*)", "destination": "/api/index?__path=/wp-json/$1" },
-    { "source": "/archives/(.*)", "destination": "/api/index?__path=/archives/$1" },
-    { "source": "/uploads/(.*)", "destination": "/api/index?__path=/uploads/$1" },
-    { "source": "/xmlrpc.php", "destination": "/api/index?__path=/xmlrpc.php" }
-  ]
+  }
 }

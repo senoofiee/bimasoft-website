@@ -9,3 +9,4 @@ data/uploads/*
 .vercel
 *.log
 .DS_Store
+.env*
